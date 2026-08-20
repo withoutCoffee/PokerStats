@@ -30,8 +30,8 @@ from typing import Any, Mapping, Sequence
 from app.domain.decisions.conditions import Condition, build_condition
 from app.domain.decisions.context import DecisionContext
 from app.domain.game.actions import Action, LegalActions
-from app.domain.strategies.base import coerce_to_legal, safe_default
-from app.domain.strategies.sizing import BetSize, resolve_size
+from app.domain.game.action_policy import coerce_to_legal, safe_default
+from app.domain.game.sizing import BetSize, resolve_size
 
 __all__ = ["DecisionNode", "ActionLeaf", "MixedLeaf", "BranchNode", "DecisionTree", "build_node"]
 

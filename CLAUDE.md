@@ -50,9 +50,10 @@ Dependencies point inwards. `presentation → application → domain`;
 app/domain/          Pure poker. No I/O, no SQLAlchemy, no Streamlit.
   cards/             Card/Rank/Suit (int-encoded), Deck, SamplingDeck
   hands/             evaluator.py (the hot path), HandRank, strength metrics
-  game/              betting rules, pot/side pots, GameState, HandEngine
+  game/              betting rules, pot/side pots, GameState, HandEngine,
+                     bet sizing and action coercion (action_policy, sizing)
   ranges/            notation parser, HandClass/Combo, weighted HandRange
-  strategies/        Strategy ABC + implementations + bet sizing
+  strategies/        Strategy ABC + implementations
   decisions/         declarative decision trees (conditions, context, tree)
   simulations/       MonteCarloEngine, equity, statistics, scenario, results
 app/application/     use cases + Pydantic scenario schema (the only validation layer)
@@ -62,6 +63,20 @@ app/presentation/    CLI (typer+rich) and Streamlit
 
 `tests/integration/test_persistence.py::TestDomainIsolation` enforces that no
 `app.domain` module imports SQLAlchemy. Do not weaken it.
+
+`tests/integration/test_domain_imports.py` imports each domain subpackage in a
+fresh interpreter. **`decisions` must never import `strategies`** -- that
+dependency runs the wrong way and creates a cycle
+(`decisions/__init__` -> `tree` -> `strategies/__init__` -> `decision_tree_strategy`
+-> `tree`, still half-initialised). The helpers `decisions` needs -- action
+coercion and bet sizing -- describe what the rules permit, not how a strategy
+thinks, so they live in `app/domain/game/action_policy.py` and
+`app/domain/game/sizing.py` and are re-exported from `app.domain.strategies` for
+compatibility.
+
+A cycle like this is invisible to the normal test suite, because the CLI, the
+scenarios and the tests always import something else first. Only the
+fresh-interpreter check catches it.
 
 ## Invariants that must never break
 

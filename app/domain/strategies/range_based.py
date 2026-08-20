@@ -17,8 +17,8 @@ from app.domain.hands.hand_rank import HandRank
 from app.domain.hands.strength import made_hand_score
 from app.domain.ranges.combo import Combo, HandClass
 from app.domain.ranges.hand_range import HandRange
+from app.domain.game.sizing import BetSize, resolve_size
 from app.domain.strategies.base import Strategy, safe_default
-from app.domain.strategies.sizing import BetSize, resolve_size
 
 __all__ = ["RangeStrategy", "FixedStrategy", "HandRule"]
 

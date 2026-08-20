@@ -12,8 +12,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from app.domain.game.actions import Action, ActionType, LegalActions
 from app.domain.game.game_state import GameState
+from app.domain.game.sizing import BetSize, resolve_size
 from app.domain.strategies.base import Strategy, StrategyError, coerce_to_legal, safe_default
-from app.domain.strategies.sizing import BetSize, resolve_size
 
 __all__ = [
     "RandomStrategy",

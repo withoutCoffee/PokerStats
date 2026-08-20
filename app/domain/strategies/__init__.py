@@ -1,6 +1,11 @@
 """Strategies: how players decide."""
 
-from app.domain.strategies.base import Strategy, StrategyError, coerce_to_legal, safe_default
+# Bet sizing and action coercion live in the game layer (they are statements
+# about the rules, not about strategy) and are re-exported here so the public
+# strategy API is unchanged.
+from app.domain.game.action_policy import coerce_to_legal, safe_default
+from app.domain.game.sizing import BetSize, resolve_size
+from app.domain.strategies.base import Strategy, StrategyError
 from app.domain.strategies.basic import (
     AlwaysCallStrategy,
     AlwaysFoldStrategy,
@@ -18,7 +23,6 @@ from app.domain.strategies.registry import (
     build_strategy,
     register_strategy,
 )
-from app.domain.strategies.sizing import BetSize, resolve_size
 
 __all__ = [
     "AlwaysCallStrategy",
