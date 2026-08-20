@@ -6,14 +6,27 @@ perfectly well without it.
 
 Run with::
 
-    streamlit run app/presentation/streamlit/app.py
+    python -m app dashboard
+    # or directly:
+    streamlit run app/presentation/streamlit/dashboard.py
+
+This file must **not** be named ``app.py``. Streamlit puts the script's own
+directory first on ``sys.path``, so a script called ``app.py`` shadows the
+``app`` package and every ``from app...`` import fails with
+"'app' is not a package".
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
+
+# Allow running straight from a checkout, without `pip install -e .` first.
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 import pandas as pd
 import streamlit as st

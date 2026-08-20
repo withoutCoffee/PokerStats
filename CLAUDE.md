@@ -34,7 +34,7 @@ python -m app simulate scenarios/btn_vs_bb_flop.json --iterations 50000
 python -m app equity "AhKh" "QsQd" --board "Kd 8c 2s"
 python -m app validate scenarios/btn_vs_bb_flop.json
 python -m app list
-streamlit run app/presentation/streamlit/app.py
+python -m app dashboard         # never rename dashboard.py to app.py, see below
 
 # Database
 alembic upgrade head
@@ -142,6 +142,11 @@ plausible-looking equity estimate here.
 - **`strength_vs_random`** is exact but costs ~1000 evaluations; it is cached and
   currently unused on the hot path. Do not wire it into a per-decision path
   without measuring.
+- **The Streamlit entry point must stay `dashboard.py`.** Streamlit puts the
+  script's own directory first on `sys.path`, so naming it `app.py` shadows the
+  `app` package and every `from app...` import dies with
+  `ModuleNotFoundError: No module named 'app.application'; 'app' is not a package`.
+  It also carries a `sys.path` bootstrap so it runs from a bare checkout.
 
 ## Commit conventions
 

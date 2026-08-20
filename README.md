@@ -137,6 +137,7 @@ python -m app --help
 | `show`     | Mostra um experimento salvo                                   |
 | `compare`  | Compara vários experimentos lado a lado                       |
 | `export`   | Exporta resultados para Excel, CSV ou Parquet                 |
+| `dashboard`| Abre a interface Streamlit                                    |
 
 ### Opções úteis de `simulate`
 
@@ -434,8 +435,16 @@ result = engine.run(lambda state, legal: Action.check() if legal.can_check else 
 ## Interface Streamlit
 
 ```bash
-streamlit run app/presentation/streamlit/app.py
+python -m app dashboard
+
+# ou diretamente (note: dashboard.py, nunca app.py)
+streamlit run app/presentation/streamlit/dashboard.py
 ```
+
+> O arquivo de entrada **não pode** se chamar `app.py`. O Streamlit coloca o
+> diretório do script no início do `sys.path`, então um `app.py` ali sombrearia
+> o pacote `app` e todo `from app...` falharia com
+> `ModuleNotFoundError: ... 'app' is not a package`.
 
 Seções: **Dashboard**, **Decision Analysis**, **Scenario Builder** (monta
 cenários visualmente e salva em JSON), **Ranges** (grid 13×13 interativo),

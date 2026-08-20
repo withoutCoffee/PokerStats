@@ -300,6 +300,40 @@ def export(
 
 
 @app.command()
+def dashboard(
+    port: Annotated[int, typer.Option("--port", "-p", help="Port to serve on.")] = 8501,
+    headless: Annotated[
+        bool, typer.Option("--headless", help="Do not open a browser automatically.")
+    ] = False,
+) -> None:
+    """Launch the Streamlit dashboard."""
+    import subprocess
+
+    script = Path(__file__).resolve().parents[1] / "streamlit" / "dashboard.py"
+    if not script.exists():  # pragma: no cover - defensive
+        console.print(f"[red]Dashboard script not found at {script}[/red]")
+        raise typer.Exit(code=1)
+
+    command = [
+        sys.executable, "-m", "streamlit", "run", str(script),
+        "--server.port", str(port),
+    ]
+    if headless:
+        command += ["--server.headless", "true"]
+
+    console.print(f"[green]Starting the dashboard on http://localhost:{port}[/green]")
+    try:
+        exit_code = subprocess.call(command)
+    except FileNotFoundError:
+        console.print(
+            "[red]Streamlit is not installed.[/red] Install the UI extra with:\n"
+            '    pip install -e ".[ui]"'
+        )
+        raise typer.Exit(code=1)
+    raise typer.Exit(code=exit_code)
+
+
+@app.command()
 def validate(
     scenario: Annotated[Path, typer.Argument(help="Scenario JSON file to check.")],
 ) -> None:
