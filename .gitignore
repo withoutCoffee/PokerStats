@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment and secrets
+.env
+
+# Test and coverage artefacts
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Generated data
+data/*.db
+data/*.db-shm
+data/*.db-wal
+exports/*.xlsx
+exports/*.csv
+exports/*.parquet
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Keep the directories, not their contents
+!data/.gitkeep
+!exports/.gitkeep
