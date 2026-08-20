@@ -1,0 +1,53 @@
+{
+  "name": "BB defends 87s vs a BTN open",
+  "description": "Preflop decision: the button opens to 2.5bb and the big blind holds 8h7h. Compare folding, calling and three-betting.",
+  "game": {
+    "variant": "NLHE",
+    "format": "cash",
+    "players": 6,
+    "small_blind": 0.5,
+    "big_blind": 1,
+    "chips_per_big_blind": 100
+  },
+  "players": [
+    {
+      "position": "BB",
+      "player_id": "Hero",
+      "stack": 100,
+      "hand": "8h 7h",
+      "is_hero": true,
+      "invested": 1
+    },
+    {
+      "position": "BTN",
+      "player_id": "Villain",
+      "stack": 100,
+      "range": "22+, A2s+, K7s+, Q8s+, J8s+, T8s+, 97s+, 86s+, 75s+, 64s+, 53s+, A7o+, K9o+, QTo+, JTo",
+      "bet": 2.5,
+      "strategy": {
+        "kind": "range_based",
+        "raise_range": "TT+, AQs+, AKo",
+        "call_range": "22+, A2s+, KTs+, QTs+, JTs, T9s, 98s, ATo+, KQo",
+        "continuation_size": "50%"
+      }
+    },
+    { "position": "SB", "player_id": "SB", "stack": 100, "folded": true },
+    { "position": "UTG", "player_id": "UTG", "stack": 100, "folded": true },
+    { "position": "HJ", "player_id": "HJ", "stack": 100, "folded": true },
+    { "position": "CO", "player_id": "CO", "stack": 100, "folded": true }
+  ],
+  "decision": {
+    "street": "preflop",
+    "board": "",
+    "pot": 4,
+    "to_call": 1.5,
+    "aggressor": "BTN"
+  },
+  "actions": ["fold", "call", "raise 10", "raise 12"],
+  "simulation": {
+    "iterations": 40000,
+    "seed": 20240819,
+    "confidence": 0.95,
+    "checkpoint_every": 5000
+  }
+}

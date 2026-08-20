@@ -1,0 +1,106 @@
+{
+  "name": "Strategy comparison - full hands",
+  "description": "No decision point: deal and play complete six-max hands so the configured strategies can be measured against one another in bb/100.",
+  "game": {
+    "variant": "NLHE",
+    "format": "cash",
+    "players": 6,
+    "small_blind": 0.5,
+    "big_blind": 1,
+    "chips_per_big_blind": 100
+  },
+  "players": [
+    {
+      "position": "BTN",
+      "player_id": "TightAggressive",
+      "stack": 100,
+      "strategy": {
+        "kind": "range_based",
+        "raise_range": "22+, ATs+, KJs+, QJs, AJo+, KQo",
+        "call_range": "A2s+, K9s+, QTs+, JTs, T9s, 98s",
+        "raise_size": "3bb"
+      }
+    },
+    {
+      "position": "SB",
+      "player_id": "LooseAggressive",
+      "stack": 100,
+      "strategy": {
+        "kind": "range_based",
+        "raise_range": "22+, A2s+, K5s+, Q8s+, J8s+, T8s+, 97s+, A7o+, KTo+, QTo+",
+        "call_range": "random",
+        "raise_size": "3.5bb",
+        "calling_margin": 0.05
+      }
+    },
+    {
+      "position": "BB",
+      "player_id": "CallingStation",
+      "stack": 100,
+      "strategy": "always_call"
+    },
+    {
+      "position": "UTG",
+      "player_id": "Nit",
+      "stack": 100,
+      "strategy": {
+        "kind": "range_based",
+        "raise_range": "TT+, AQs+, AKo",
+        "call_range": "77-99, AJs, KQs",
+        "raise_size": "4bb"
+      }
+    },
+    {
+      "position": "HJ",
+      "player_id": "RandomBot",
+      "stack": 100,
+      "strategy": { "kind": "random" }
+    },
+    {
+      "position": "CO",
+      "player_id": "DecisionTree",
+      "stack": 100,
+      "strategy": {
+        "kind": "decision_tree",
+        "tree": {
+          "name": "co_opener",
+          "tree": {
+            "branches": [
+              {
+                "if": { "fact": "street", "op": "==", "value": "preflop" },
+                "then": {
+                  "branches": [
+                    {
+                      "if": { "hand_in": "88+, ATs+, KQs, AQo+" },
+                      "then": { "action": "raise", "size": "3bb" }
+                    },
+                    {
+                      "if": { "hand_in": "22-77, A2s+, KTs+, QTs+, JTs" },
+                      "then": { "action": "call" }
+                    },
+                    { "else": { "action": "fold" } }
+                  ]
+                }
+              },
+              {
+                "if": { "fact": "hand_strength", "op": ">=", "value": 22 },
+                "then": { "action": "bet", "size": "66%" }
+              },
+              {
+                "if": { "fact": "pot_odds", "op": "<=", "value": 0.25 },
+                "then": { "action": "call" }
+              },
+              { "else": { "action": "fold" } }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "simulation": {
+    "iterations": 20000,
+    "seed": 777,
+    "confidence": 0.95,
+    "store_sample_hands": 10
+  }
+}

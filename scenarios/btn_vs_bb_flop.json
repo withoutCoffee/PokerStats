@@ -1,0 +1,55 @@
+{
+  "name": "BTN AKs vs BB defence - flop decision",
+  "description": "Hero opens the button with AhKh, the big blind defends, and leads 5bb into a 10bb pot on Kd 8c 2s. Which continuation is worth the most?",
+  "game": {
+    "variant": "NLHE",
+    "format": "cash",
+    "players": 6,
+    "small_blind": 0.5,
+    "big_blind": 1,
+    "chips_per_big_blind": 100
+  },
+  "players": [
+    {
+      "position": "BTN",
+      "player_id": "Hero",
+      "stack": 100,
+      "hand": "Ah Kh",
+      "is_hero": true,
+      "invested": 5
+    },
+    {
+      "position": "BB",
+      "player_id": "Villain",
+      "stack": 100,
+      "range": "22+, A2s+, K9s+, Q9s+, J9s+, T9s, AJo+, KQo",
+      "invested": 5,
+      "bet": 5,
+      "strategy": {
+        "kind": "range_based",
+        "raise_range": "QQ+, AKs",
+        "call_range": "22+, A2s+, KQs, AQo+",
+        "continuation_size": "66%"
+      }
+    },
+    { "position": "SB", "player_id": "SB", "stack": 100, "folded": true },
+    { "position": "UTG", "player_id": "UTG", "stack": 100, "folded": true },
+    { "position": "HJ", "player_id": "HJ", "stack": 100, "folded": true },
+    { "position": "CO", "player_id": "CO", "stack": 100, "folded": true }
+  ],
+  "decision": {
+    "street": "flop",
+    "board": "Kd 8c 2s",
+    "pot": 15,
+    "to_call": 5,
+    "aggressor": "BB"
+  },
+  "actions": ["fold", "call", "raise 15", "raise 25", "all-in"],
+  "simulation": {
+    "iterations": 50000,
+    "seed": 12345,
+    "confidence": 0.95,
+    "checkpoint_every": 5000,
+    "store_sample_hands": 20
+  }
+}
