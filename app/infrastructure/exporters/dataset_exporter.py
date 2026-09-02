@@ -13,6 +13,7 @@ from typing import Any, Iterable, Sequence
 
 import pandas as pd
 
+from app.application.reporting import action_rows, scenario_view, to_bb
 from app.domain.simulations.results import SimulationResult
 
 __all__ = ["DatasetExporter", "ML_DATASET_COLUMNS"]
@@ -66,27 +67,27 @@ class DatasetExporter:
         return target
 
     def actions_frame(self, result: SimulationResult) -> pd.DataFrame:
-        """One row per candidate action, with every headline metric."""
-        big_blind = result.big_blind or 1
-        rows = []
-        for action in result.ranked_actions():
-            payload = action.as_dict(big_blind)
-            payload["simulation"] = result.scenario_name
-            payload["seed"] = result.seed
-            payload["is_best"] = action.label == (
-                result.best_action.label if result.best_action else ""
-            )
-            rows.append(payload)
-        return pd.DataFrame(rows)
+        """One row per candidate action, every amount in big blinds."""
+        return pd.DataFrame(
+            [
+                {**row, "simulation": result.scenario_name, "seed": result.seed}
+                for row in action_rows(result)
+            ]
+        )
 
     def convergence_frame(self, result: SimulationResult) -> pd.DataFrame:
         rows = [
-            {"action": action.label, **point}
+            {
+                "action": action.label,
+                "iterations": point["iterations"],
+                "estimate_bb": to_bb(point["estimate"], result.big_blind),
+                "standard_error_bb": to_bb(point["standard_error"], result.big_blind),
+            }
             for action in result.ranked_actions()
             for point in action.convergence
         ]
         return pd.DataFrame(rows) if rows else pd.DataFrame(
-            columns=["action", "iterations", "estimate", "standard_error"]
+            columns=["action", "iterations", "estimate_bb", "standard_error_bb"]
         )
 
     # ------------------------------------------------------------------
@@ -97,51 +98,53 @@ class DatasetExporter:
         """Build a feature table from one or more simulation results.
 
         Each row is a *decision*: the state the hero faced, the action evaluated,
-        and the measured equity, EV and realised reward. ``reward`` is the mean
-        chip outcome, which is what a value-learning model would regress on.
+        and the measured equity, EV and realised reward.
+
+        **Every monetary feature is in big blinds** -- pot, stacks, EV and
+        reward alike. A model trained across scenarios at different stake levels
+        needs a scale-free unit, otherwise the same spot at 1/2 and at 5/10
+        looks like two different states.
         """
         runs = [results] if isinstance(results, SimulationResult) else list(results)
         rows: list[dict[str, Any]] = []
 
         for index, result in enumerate(runs):
             scenario = result.scenario
-            decision = scenario.get("decision") or {}
-            players = scenario.get("players") or []
-            hero = next((p for p in players if p.get("is_hero")), {})
-            opponents = [p for p in players if not p.get("is_hero") and not p.get("folded")]
+            view = scenario_view(result)
+            decision = view["decision"] or {}
+            players = view["players"]
+            hero = next((p for p in players if p["is_hero"]), {})
             opponent_range = "; ".join(
-                f"{p.get('player_id')}={p.get('range')}" for p in opponents if p.get("range")
+                f"{p['player']}={p['range']}"
+                for p in players
+                if not p["is_hero"] and not p["folded"] and p["range"]
             )
-            table = scenario.get("table") or {}
+            live_stacks = [p["stack_bb"] for p in players if not p["folded"]]
             history = " | ".join(
                 sample.actions[0] for sample in result.samples[:1] if sample.actions
             )
 
-            for action in result.actions:
+            for row in action_rows(result):
                 rows.append(
                     {
-                        "state_id": f"{index}:{result.seed}:{action.label}",
+                        "state_id": f"{index}:{result.seed}:{row['action']}",
                         "simulation": result.scenario_name,
                         "position": hero.get("position", ""),
                         "hole_cards": hero.get("hole_cards") or "",
                         "board": decision.get("board", ""),
                         "street": decision.get("street", "preflop"),
-                        "pot": decision.get("pot", 0),
-                        "stack": hero.get("stack", 0),
-                        "effective_stack": min(
-                            [p.get("stack", 0) for p in players if not p.get("folded")]
-                            or [0]
-                        ),
+                        "pot": decision.get("pot_bb", 0.0),
+                        "stack": hero.get("stack_bb", 0.0),
+                        "effective_stack": min(live_stacks) if live_stacks else 0.0,
                         "action_history": history,
                         "opponent_range": opponent_range,
-                        "action": action.label,
-                        "equity": action.equity,
-                        "ev": action.ev,
-                        "reward": action.ev / (table.get("big_blind") or 1),
+                        "action": row["action"],
+                        "equity": row["equity"],
+                        "ev": row["ev_bb"],
+                        "reward": row["ev_bb"],
                     }
                 )
-        frame = pd.DataFrame(rows, columns=list(ML_DATASET_COLUMNS))
-        return frame
+        return pd.DataFrame(rows, columns=list(ML_DATASET_COLUMNS))
 
     def export_ml_dataset(
         self,

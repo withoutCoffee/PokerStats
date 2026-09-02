@@ -74,11 +74,11 @@ class TestExcelExport:
         path = ExcelExporter(tmp_path).export(result)
         actions = pd.read_excel(path, sheet_name="Actions")
         assert set(actions["Action"]) == {"fold", "call", "raise 1500"}
-        assert actions["EV (chips)"].iloc[0] == pytest.approx(result.best_action.ev)
+        assert actions["EV (bb)"].iloc[0] == pytest.approx(result.best_action.ev / BB)
 
     def test_actions_are_ordered_by_expected_value(self, result, tmp_path):
         path = ExcelExporter(tmp_path).export(result)
-        evs = pd.read_excel(path, sheet_name="Actions")["EV (chips)"].tolist()
+        evs = pd.read_excel(path, sheet_name="Actions")["EV (bb)"].tolist()
         assert evs == sorted(evs, reverse=True)
 
     def test_equity_and_ev_live_on_separate_sheets(self, result, tmp_path):
@@ -101,7 +101,7 @@ class TestExcelExport:
         iterations = pd.read_excel(path, sheet_name="Iterations")
         assert not iterations.empty
         assert set(iterations.columns) == {
-            "Action", "Iterations", "EV estimate", "Standard error"
+            "Action", "Iterations", "EV estimate (bb)", "Standard error (bb)"
         }
 
     def test_sample_hands_are_exported(self, result, tmp_path):
@@ -109,6 +109,38 @@ class TestExcelExport:
         hands = pd.read_excel(path, sheet_name="Hands")
         assert len(hands) == len(result.samples)
         assert hands["Hero"].iloc[0] == "Ah Kh"
+
+    def test_stacks_are_reported_in_big_blinds(self, result, tmp_path):
+        """The case that prompted the change: 100bb, not 10000 chips."""
+        path = ExcelExporter(tmp_path).export(result)
+        players = pd.read_excel(path, sheet_name="Players")
+        hero = players[players["Player"] == "Hero"].iloc[0]
+
+        assert hero["Stack (bb)"] == 100.0, "the stack is still in chips"
+        assert hero["Invested (bb)"] == 5.0
+
+    def test_the_pot_and_profit_of_sample_hands_are_in_big_blinds(self, result, tmp_path):
+        path = ExcelExporter(tmp_path).export(result)
+        hands = pd.read_excel(path, sheet_name="Hands")
+        # The pot at the decision point is 15bb, so no sampled hand can show a
+        # four-figure number unless it is still counting chips.
+        assert hands["Pot (bb)"].max() < 500
+
+    def test_no_sheet_reports_chips(self, result, tmp_path):
+        """One unit everywhere: a column in chips is a reading trap."""
+        path = ExcelExporter(tmp_path).export(result)
+        for sheet in pd.ExcelFile(path).sheet_names:
+            columns = [str(column) for column in pd.read_excel(path, sheet_name=sheet).columns]
+            assert not [c for c in columns if "chip" in c.lower()], (
+                f"sheet {sheet!r} still reports chips: {columns}"
+            )
+
+    def test_variance_gave_way_to_standard_deviation(self, result, tmp_path):
+        """Variance is in bb squared, which nobody can picture."""
+        path = ExcelExporter(tmp_path).export(result)
+        actions = pd.read_excel(path, sheet_name="Actions")
+        assert "Std dev (bb)" in actions.columns
+        assert "Variance" not in actions.columns
 
     def test_a_custom_filename_is_honoured(self, result, tmp_path):
         path = ExcelExporter(tmp_path).export(result, tmp_path / "my_report")
@@ -126,7 +158,8 @@ class TestTabularExports:
         assert path.suffix == ".csv"
         frame = pd.read_csv(path)
         assert set(frame["action"]) == {"fold", "call", "raise 1500"}
-        assert "ev" in frame.columns and "equity" in frame.columns
+        assert "ev_bb" in frame.columns and "equity" in frame.columns
+        assert "ev" not in frame.columns, "the chip-denominated column is gone"
 
     def test_parquet_export_round_trips(self, result, tmp_path):
         pytest.importorskip("pyarrow")
@@ -136,7 +169,9 @@ class TestTabularExports:
 
     def test_the_convergence_frame_is_available_separately(self, result, tmp_path):
         frame = DatasetExporter(tmp_path).convergence_frame(result)
-        assert set(frame.columns) == {"action", "iterations", "estimate", "standard_error"}
+        assert set(frame.columns) == {
+            "action", "iterations", "estimate_bb", "standard_error_bb"
+        }
 
 
 class TestMachineLearningDataset:

@@ -4,15 +4,28 @@ Produces a workbook with one sheet per concern, as laid out in the
 specification: a human-readable summary, the per-action comparison, the equity
 and EV breakdowns, the players and their ranges, the convergence trace, and any
 stored sample hands.
+
+Every amount is in **big blinds**. The engine and the database keep chips, but a
+report is read by a person and nobody reads poker results in chips. The
+conversion happens once, in :mod:`app.application.reporting`, so no sheet can
+drift into a different unit than the sheet next to it.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import pandas as pd
 
+from app.application.reporting import (
+    action_rows,
+    run_summary,
+    sample_rows,
+    scenario_view,
+    seat_rows,
+    to_bb,
+)
 from app.domain.simulations.results import SimulationResult
 
 __all__ = ["ExcelExporter"]
@@ -56,8 +69,6 @@ class ExcelExporter:
         }
 
     def _summary(self, result: SimulationResult) -> pd.DataFrame:
-        best = result.best_action
-        big_blind = result.big_blind or 1
         rows: list[tuple[str, Any]] = [
             ("Simulation", result.scenario_name),
             ("Description", result.scenario.get("description", "")),
@@ -67,175 +78,193 @@ class ExcelExporter:
             ("Confidence level", f"{result.confidence:.0%}"),
             ("Converged", "yes" if result.converged else "no"),
             ("Stopped early", "yes" if result.stopped_early else "no"),
+            ("Units", "all amounts are in big blinds"),
         ]
+
+        ranked = action_rows(result)
+        best = next((row for row in ranked if row["is_best"]), None)
         if best is not None:
-            interval = best.ev_interval()
             rows += [
                 ("", ""),
-                ("Best action", best.label),
-                ("EV (chips)", round(best.ev, 3)),
-                ("EV (bb)", round(best.ev / big_blind, 4)),
-                ("EV 95% interval (bb)",
-                 f"{interval.low / big_blind:+.4f} .. {interval.high / big_blind:+.4f}"),
-                ("Showdown equity", f"{best.equity:.2%}"),
-                ("Standard error", round(best.standard_error, 4)),
+                ("Best action", best["action"]),
+                ("EV (bb)", round(best["ev_bb"], 4)),
+                (
+                    "EV 95% interval (bb)",
+                    f"{best['ci_low_bb']:+.4f} .. {best['ci_high_bb']:+.4f}",
+                ),
+                ("Showdown equity", f"{best['equity']:.2%}"),
+                ("Std dev (bb)", round(best["std_dev_bb"], 3)),
                 ("Statistically conclusive", "yes" if result.is_conclusive else "no"),
             ]
-            if not result.is_conclusive and len(result.actions) > 1:
+            if not result.is_conclusive and len(ranked) > 1:
                 rows.append(
-                    ("Caveat",
-                     "The best action's confidence interval overlaps the runner-up's; "
-                     "run more iterations before treating the ranking as settled."),
+                    (
+                        "Caveat",
+                        "The best action's confidence interval overlaps the runner-up's; "
+                        "run more iterations before treating the ranking as settled.",
+                    ),
                 )
+
+        if seat_rows(result):
+            summary = run_summary(result)
+            rows += [
+                ("", ""),
+                ("Hands played", f"{summary['hands']:,}"),
+                ("Showdown rate", f"{summary['showdown_rate']:.2%}"),
+            ]
         return pd.DataFrame(rows, columns=["Metric", "Value"])
 
     def _actions(self, result: SimulationResult) -> pd.DataFrame:
-        big_blind = result.big_blind or 1
-        rows = []
-        for action in result.ranked_actions():
-            interval = action.ev_interval()
-            rows.append(
+        return pd.DataFrame(
+            [
                 {
-                    "Action": action.label,
-                    "Type": action.action_type,
-                    "Amount": action.amount,
-                    "Iterations": action.iterations,
-                    "EV (chips)": action.ev,
-                    "EV (bb)": action.ev / big_blind,
-                    "EV low (bb)": interval.low / big_blind,
-                    "EV high (bb)": interval.high / big_blind,
-                    "Showdown equity": action.equity,
-                    "Win rate": action.win_rate,
-                    "Tie rate": action.tie_rate,
-                    "Loss rate": action.loss_rate,
-                    "Showdown rate": action.showdown_rate,
-                    "Won by fold": action.fold_win_rate,
-                    "Variance": action.variance,
-                    "Std dev": action.std_dev,
-                    "Std error": action.standard_error,
-                    "Best": action.label == (result.best_action.label if result.best_action else ""),
+                    "Action": row["action"],
+                    "Type": row["action_type"],
+                    "Iterations": row["iterations"],
+                    "EV (bb)": row["ev_bb"],
+                    "EV low (bb)": row["ci_low_bb"],
+                    "EV high (bb)": row["ci_high_bb"],
+                    "Std dev (bb)": row["std_dev_bb"],
+                    "Std error (bb)": row["std_error_bb"],
+                    "Showdown equity": row["equity"],
+                    "Win rate": row["win_rate"],
+                    "Tie rate": row["tie_rate"],
+                    "Loss rate": row["loss_rate"],
+                    "Showdown rate": row["showdown_rate"],
+                    "Won by fold": row["fold_win_rate"],
+                    "Best": row["is_best"],
                 }
-            )
-        return pd.DataFrame(rows)
+                for row in action_rows(result)
+            ]
+        )
 
     def _equity(self, result: SimulationResult) -> pd.DataFrame:
         return pd.DataFrame(
             [
                 {
-                    "Action": action.label,
-                    "Showdown equity": action.equity,
-                    "Win rate": action.win_rate,
-                    "Tie rate": action.tie_rate,
-                    "Loss rate": action.loss_rate,
-                    "Showdown rate": action.showdown_rate,
-                    "Won uncontested": action.fold_win_rate,
-                    "Equity CI low": action.equity_interval().low,
-                    "Equity CI high": action.equity_interval().high,
+                    "Action": row["action"],
+                    "Showdown equity": row["equity"],
+                    "Win rate": row["win_rate"],
+                    "Tie rate": row["tie_rate"],
+                    "Loss rate": row["loss_rate"],
+                    "Showdown rate": row["showdown_rate"],
+                    "Won uncontested": row["fold_win_rate"],
                 }
-                for action in result.ranked_actions()
+                for row in action_rows(result)
             ]
         )
 
     def _ev(self, result: SimulationResult) -> pd.DataFrame:
-        big_blind = result.big_blind or 1
         return pd.DataFrame(
             [
                 {
-                    "Action": action.label,
-                    "EV (chips)": action.ev,
-                    "EV (bb)": action.ev / big_blind,
-                    "EV per 100 hands (bb)": 100.0 * action.ev / big_blind,
-                    "Std error": action.standard_error,
-                    "CI low (bb)": action.ev_interval().low / big_blind,
-                    "CI high (bb)": action.ev_interval().high / big_blind,
-                    "Average pot": action.average_pot,
-                    "Average investment": action.average_investment,
-                    "Max profit": action.profit.maximum if action.iterations else 0.0,
-                    "Max loss": action.profit.minimum if action.iterations else 0.0,
+                    "Action": row["action"],
+                    "EV (bb)": row["ev_bb"],
+                    "EV per 100 hands (bb)": 100.0 * row["ev_bb"],
+                    "Std error (bb)": row["std_error_bb"],
+                    "CI low (bb)": row["ci_low_bb"],
+                    "CI high (bb)": row["ci_high_bb"],
+                    "Average pot (bb)": row["avg_pot_bb"],
+                    "Average investment (bb)": row["avg_investment_bb"],
+                    "Max profit (bb)": row["max_profit_bb"],
+                    "Max loss (bb)": row["max_loss_bb"],
                 }
-                for action in result.ranked_actions()
+                for row in action_rows(result)
             ]
         )
 
     def _players(self, result: SimulationResult) -> pd.DataFrame:
-        players = result.scenario.get("players") or []
-        rows = []
-        for player in players:
-            strategy = player.get("strategy")
-            rows.append(
-                {
-                    "Player": player.get("player_id"),
-                    "Position": player.get("position"),
-                    "Stack": player.get("stack"),
-                    "Hole cards": player.get("hole_cards") or "",
-                    "Range": player.get("range") or "",
-                    "Strategy": _strategy_label(strategy),
-                    "Hero": player.get("is_hero"),
-                    "Folded": player.get("folded"),
-                }
-            )
-        return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["Player"])
-
-    def _statistics(self, result: SimulationResult) -> pd.DataFrame:
-        seat_stats = {
-            name: values
-            for name, values in result.seat_statistics.items()
-            if not name.startswith("_")
-        }
-        if seat_stats:
-            rows = [{"Player": name, **dict(values)} for name, values in seat_stats.items()]
-            return pd.DataFrame(rows)
+        players = scenario_view(result)["players"]
+        if not players:
+            return pd.DataFrame(columns=["Player"])
         return pd.DataFrame(
             [
                 {
-                    "Action": action.label,
-                    "Count": action.profit.count,
-                    "Mean": action.profit.mean,
-                    "Variance": action.profit.variance,
-                    "Std dev": action.profit.std_dev,
-                    "Std error": action.profit.standard_error,
-                    "Minimum": action.profit.minimum if action.iterations else 0.0,
-                    "Maximum": action.profit.maximum if action.iterations else 0.0,
+                    "Player": player["player"],
+                    "Position": player["position"],
+                    "Stack (bb)": player["stack_bb"],
+                    "Invested (bb)": player["invested_bb"],
+                    "Bet (bb)": player["bet_bb"],
+                    "Hole cards": player["hole_cards"],
+                    "Range": player["range"],
+                    "Strategy": player["strategy"],
+                    "Hero": player["is_hero"],
+                    "Folded": player["folded"],
                 }
-                for action in result.ranked_actions()
+                for player in players
+            ]
+        )
+
+    def _statistics(self, result: SimulationResult) -> pd.DataFrame:
+        seats = seat_rows(result)
+        if seats:
+            return pd.DataFrame(
+                [
+                    {
+                        "Player": row["player"],
+                        "Position": row["position"],
+                        "Hands": row["hands"],
+                        "bb/hand": row["bb_per_hand"],
+                        "bb/100": row["bb_per_100"],
+                        "Std dev (bb)": row["std_dev_bb"],
+                        "CI low (bb)": row["ci_low_bb"],
+                        "CI high (bb)": row["ci_high_bb"],
+                        "Best hand (bb)": row["best_bb"],
+                        "Worst hand (bb)": row["worst_bb"],
+                    }
+                    for row in seats
+                ]
+            )
+        return pd.DataFrame(
+            [
+                {
+                    "Action": row["action"],
+                    "Count": row["iterations"],
+                    "Mean (bb)": row["ev_bb"],
+                    "Std dev (bb)": row["std_dev_bb"],
+                    "Std error (bb)": row["std_error_bb"],
+                    "Minimum (bb)": row["max_loss_bb"],
+                    "Maximum (bb)": row["max_profit_bb"],
+                }
+                for row in action_rows(result)
             ]
         )
 
     def _convergence(self, result: SimulationResult) -> pd.DataFrame:
-        rows = []
-        for action in result.ranked_actions():
-            for point in action.convergence:
-                rows.append(
-                    {
-                        "Action": action.label,
-                        "Iterations": point["iterations"],
-                        "EV estimate": point["estimate"],
-                        "Standard error": point["standard_error"],
-                    }
-                )
+        rows = [
+            {
+                "Action": action.label,
+                "Iterations": point["iterations"],
+                "EV estimate (bb)": to_bb(point["estimate"], result.big_blind),
+                "Standard error (bb)": to_bb(point["standard_error"], result.big_blind),
+            }
+            for action in result.ranked_actions()
+            for point in action.convergence
+        ]
         return pd.DataFrame(rows) if rows else pd.DataFrame(
-            columns=["Action", "Iterations", "EV estimate", "Standard error"]
+            columns=["Action", "Iterations", "EV estimate (bb)", "Standard error (bb)"]
         )
 
     def _hands(self, result: SimulationResult) -> pd.DataFrame:
         rows = [
             {
-                "Iteration": sample.iteration,
-                "Action": sample.action_label,
-                "Hero": sample.hero_cards,
-                "Villains": ", ".join(
-                    f"{name}: {cards}" for name, cards in sample.villain_cards.items()
-                ),
-                "Board": sample.board,
-                "Pot": sample.pot,
-                "Profit": sample.profit,
-                "Showdown": sample.showdown,
-                "Action sequence": " | ".join(sample.actions),
+                "Iteration": row["iteration"],
+                "Action": row["action"],
+                "Hero": row["hero"],
+                "Villains": row["villains"],
+                "Board": row["board"],
+                "Pot (bb)": row["pot_bb"],
+                "Profit (bb)": row["profit_bb"],
+                "Showdown": row["showdown"],
+                "Action sequence": row["actions"],
             }
-            for sample in result.samples
+            for row in sample_rows(result)
         ]
         return pd.DataFrame(rows) if rows else pd.DataFrame(
-            columns=["Iteration", "Action", "Hero", "Villains", "Board", "Pot", "Profit"]
+            columns=[
+                "Iteration", "Action", "Hero", "Villains", "Board",
+                "Pot (bb)", "Profit (bb)",
+            ]
         )
 
     def _resolve_path(self, result: SimulationResult, filename: str | Path | None) -> Path:
@@ -249,18 +278,6 @@ class ExcelExporter:
         if not target.is_absolute() and target.parent == Path("."):
             target = self.output_directory / target
         return target.with_suffix(".xlsx")
-
-
-def _strategy_label(strategy: Any) -> str:
-    if strategy is None:
-        return "default (check/call)"
-    if isinstance(strategy, str):
-        return strategy
-    if isinstance(strategy, Mapping):
-        kind = strategy.get("kind", "unknown")
-        name = strategy.get("name")
-        return f"{kind} ({name})" if name and name != kind else str(kind)
-    return str(strategy)
 
 
 def _autosize(worksheet: Any, frame: pd.DataFrame) -> None:

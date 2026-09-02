@@ -126,6 +126,16 @@ action → strategies play it out.
 inside the loop re-parses every range on every hand; that was ~50% of runtime
 before it was fixed. If you add a strategy, keep it stateless apart from its RNG.
 
+**Storage is in chips, display is in big blinds, and one module converts.**
+`app/application/reporting.py` is that module; the CLI, the dashboard and every
+exporter consume its rows rather than dividing by `big_blind` themselves. The
+conversion used to live in each renderer and drifted exactly as you would
+expect: the CLI scaled `std_dev`, the dashboard did not, and the full-hand table
+printed chips beside big blinds in the same row. Keys naming an amount end in
+`_bb` so a mixed unit is visible at the call site. Variance is not reported at
+all -- it is in bb squared, which nobody can picture; the standard deviation
+carries the same information in the unit of the EV next to it.
+
 **Opponent models are honest heuristics.** `RangeStrategy` uses a category →
 price-tolerance table rather than pretending to compute equity against the
 hero's range. Estimating equity against a *random* hand is badly over-optimistic

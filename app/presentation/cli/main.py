@@ -24,6 +24,7 @@ from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
 from app.application.dto.scenario_schema import ScenarioFile
+from app.application.reporting import action_rows, seat_rows, to_bb
 from app.application.use_cases import (
     CompareSimulations,
     ExportSimulation,
@@ -182,8 +183,11 @@ def list_simulations(
     table.add_column("Seed", justify="right")
     table.add_column("When")
     for row in rows:
-        big_blind = row["big_blind"] or 1
-        ev = f"{row['best_ev'] / big_blind:+.3f}" if row["best_ev"] is not None else "-"
+        ev = (
+            f"{to_bb(row['best_ev'], row['big_blind']):+.3f}"
+            if row["best_ev"] is not None
+            else "-"
+        )
         table.add_row(
             str(row["id"]),
             row["name"],
@@ -207,21 +211,25 @@ def show(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1)
 
+    # The database stores chips; convert once, here, like every other renderer.
     big_blind = stored["big_blind"] or 1
-    table = Table(title=f"#{stored['id']} {stored['name']}")
+    table = Table(
+        title=f"#{stored['id']} {stored['name']}",
+        caption="all amounts in big blinds",
+    )
     table.add_column("Action")
     table.add_column("Equity", justify="right")
-    table.add_column("EV (bb)", justify="right")
+    table.add_column("EV", justify="right")
     table.add_column("Win rate", justify="right")
-    table.add_column("Variance", justify="right")
+    table.add_column("Std dev", justify="right")
     for action in stored["actions"]:
         style = "bold green" if action["is_best"] else ""
         table.add_row(
             action["label"],
             f"{action['equity']:.2%}",
-            f"{action['ev'] / big_blind:+.3f}",
+            f"{to_bb(action['ev'], big_blind):+.3f}",
             f"{action['win_rate']:.2%}",
-            f"{action['variance'] / (big_blind ** 2):.2f}",
+            f"{to_bb(action['std_dev'], big_blind):.2f}",
             style=style,
         )
     console.print(table)
@@ -241,7 +249,7 @@ def compare(
         console.print("[yellow]Nothing to compare.[/yellow]")
         return
 
-    table = Table(title="Experiment comparison")
+    table = Table(title="Experiment comparison", caption="all amounts in big blinds")
     table.add_column("ID", justify="right")
     table.add_column("Simulation")
     table.add_column("Action")
@@ -364,33 +372,38 @@ def validate(
 # ----------------------------------------------------------------------
 
 def _print_result(result: SimulationResult, simulation_id: int | None = None) -> None:
-    big_blind = result.big_blind or 1
-
+    """Render a result. Every amount is already in big blinds (see reporting)."""
     if result.actions and result.scenario.get("decision"):
-        table = Table(title=f"Decision analysis - {result.scenario_name}")
+        table = Table(
+            title=f"Decision analysis - {result.scenario_name}",
+            caption="all amounts in big blinds",
+        )
         table.add_column("Action")
         table.add_column("SD equity", justify="right")
-        table.add_column("EV (bb)", justify="right")
-        table.add_column("95% CI (bb)", justify="right")
+        table.add_column("EV", justify="right")
+        table.add_column("95% CI", justify="right")
         table.add_column("Win rate", justify="right")
-        table.add_column("Variance", justify="right")
+        table.add_column("Std dev", justify="right")
 
-        best = result.best_action
-        for action in result.ranked_actions():
-            interval = action.ev_interval()
+        for row in action_rows(result):
             table.add_row(
-                action.label,
-                f"{action.equity:.2%}",
-                f"{action.ev / big_blind:+.3f}",
-                f"{interval.low / big_blind:+.2f} .. {interval.high / big_blind:+.2f}",
-                f"{action.win_rate:.2%}",
-                f"{action.variance / (big_blind ** 2):.2f}",
-                style="bold green" if action is best else "",
+                row["action"],
+                f"{row['equity']:.2%}",
+                f"{row['ev_bb']:+.3f}",
+                f"{row['ci_low_bb']:+.2f} .. {row['ci_high_bb']:+.2f}",
+                f"{row['win_rate']:.2%}",
+                f"{row['std_dev_bb']:.2f}",
+                style="bold green" if row["is_best"] else "",
             )
         console.print(table)
 
+        best = result.best_action
         if best is not None:
-            verdict = f"[bold]Best decision:[/bold] {best.label}   EV {best.ev / big_blind:+.3f} bb"
+            best_row = next(row for row in action_rows(result) if row["is_best"])
+            verdict = (
+                f"[bold]Best decision:[/bold] {best_row['action']}   "
+                f"EV {best_row['ev_bb']:+.3f} bb"
+            )
             if not result.is_conclusive:
                 verdict += (
                     "\n[yellow]The confidence intervals overlap: this ranking is not yet "
@@ -398,19 +411,20 @@ def _print_result(result: SimulationResult, simulation_id: int | None = None) ->
                 )
             console.print(Panel(verdict, title="Verdict"))
     else:
-        table = Table(title=f"Player results - {result.scenario_name}")
+        table = Table(
+            title=f"Player results - {result.scenario_name}",
+            caption="all amounts in big blinds",
+        )
         table.add_column("Player")
         table.add_column("bb/hand", justify="right")
         table.add_column("bb/100", justify="right")
         table.add_column("Std dev", justify="right")
-        for name, stats in result.seat_statistics.items():
-            if name.startswith("_"):
-                continue
+        for row in seat_rows(result):
             table.add_row(
-                name,
-                f"{stats['bb_per_hand']:+.4f}",
-                f"{stats['bb_per_100']:+.2f}",
-                f"{stats['std_dev'] / big_blind:.2f}",
+                row["player"],
+                f"{row['bb_per_hand']:+.4f}",
+                f"{row['bb_per_100']:+.2f}",
+                f"{row['std_dev_bb']:.2f}",
             )
         console.print(table)
 

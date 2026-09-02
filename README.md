@@ -7,22 +7,27 @@ simula milhares ou milhões de vezes, e responde **qual decisão tem o maior val
 esperado** dentro das premissas que você definiu.
 
 ```
-==================================================================
 Decision analysis — BTN AKs vs BB defence (flop)
-==================================================================
-ACTION        SD EQUITY    EV (bb)       95% CI (bb)   WIN RATE
-------------------------------------------------------------------
-raise 25bb      76.82%     +29.792   +28.70 .. +30.88    84.84%
-raise 15bb      76.82%     +26.088   +25.08 .. +27.10    84.84%
-all-in           1.39%     +19.497   +18.93 .. +20.06    95.55%
-call            84.38%     +19.177   +18.45 .. +19.91    82.31%
-fold             0.00%      +0.000    +0.00 ..  +0.00     0.00%
+┌────────────┬───────────┬─────────┬──────────────────┬──────────┬─────────┐
+│ Action     │ SD equity │      EV │           95% CI │ Win rate │ Std dev │
+├────────────┼───────────┼─────────┼──────────────────┼──────────┼─────────┤
+│ raise 25bb │    77.01% │ +30.038 │ +28.29 .. +31.79 │   84.67% │   48.92 │
+│ raise 15bb │    77.01% │ +26.402 │ +24.79 .. +28.02 │   84.67% │   45.09 │
+│ all-in     │     0.81% │ +19.948 │ +19.06 .. +20.83 │   95.93% │   24.76 │
+│ call       │    84.37% │ +19.524 │ +18.37 .. +20.68 │   82.17% │   32.29 │
+│ fold       │     0.00% │  +0.000 │   +0.00 .. +0.00 │    0.00% │    0.00 │
+└────────────┴───────────┴─────────┴──────────────────┴──────────┴─────────┘
+                        all amounts in big blinds
 
 BEST DECISION: raise 25bb
-==================================================================
 ```
 
-Repare na linha do `all-in`: é a ação que **mais ganha o pote** (95,55%) e mesmo
+> **Tudo em big blinds.** Toda saída — tela, Excel, CSV — é em bb: EV, pote,
+> stacks, desvio padrão. O motor guarda fichas inteiras internamente (é o que
+> mantém side pots exatos), e a conversão acontece num lugar só,
+> `app/application/reporting.py`.
+
+Repare na linha do `all-in`: é a ação que **mais ganha o pote** (95,93%) e mesmo
 assim **não é a mais lucrativa**, porque só recebe call de mãos melhores. Deixar
 essa diferença visível é o objetivo central do projeto.
 
@@ -525,6 +530,12 @@ Dependências apontam sempre para dentro: `presentation → application → doma
 e `infrastructure` implementa portas que o domínio não conhece.
 
 ### Decisões de projeto que valem saber
+
+**Armazenamento em fichas, exibição em bb.** O conversor é único
+(`app/application/reporting.py`), consumido por CLI, Streamlit e exporters. Antes
+a divisão estava espalhada por cada renderizador e derivou: a CLI convertia o
+desvio padrão, o dashboard não, e a tabela de mãos completas acabou imprimindo
+fichas ao lado de big blinds na mesma linha. Um lugar só é o que impede isso.
 
 **Dinheiro em fichas inteiras.** Todo o domínio usa `int`. Ponto flutuante
 acumularia erro em milhões de mãos e tornaria side pots e distribuição de fichas

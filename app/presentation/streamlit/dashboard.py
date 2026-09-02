@@ -32,6 +32,7 @@ import pandas as pd
 import streamlit as st
 
 from app.application.dto.scenario_schema import ScenarioFile, load_scenario
+from app.application.reporting import action_rows, seat_rows, to_bb
 from app.application.use_cases import (
     CompareSimulations,
     ExportSimulation,
@@ -135,7 +136,7 @@ def render_dashboard() -> None:
     st.subheader("Recent experiments")
     frame = pd.DataFrame(rows)
     frame["EV (bb)"] = frame.apply(
-        lambda row: (row["best_ev"] / (row["big_blind"] or 1))
+        lambda row: to_bb(row["best_ev"], row["big_blind"])
         if row["best_ev"] is not None
         else None,
         axis=1,
@@ -211,7 +212,6 @@ def render_decision_analysis() -> None:
 
 
 def _render_result(result: SimulationResult) -> None:
-    big_blind = result.big_blind or 1
     st.divider()
     st.subheader(result.scenario_name)
 
@@ -222,7 +222,9 @@ def _render_result(result: SimulationResult) -> None:
     best = result.best_action
     columns = st.columns(4)
     columns[0].metric("Best action", best.label if best else "-")
-    columns[1].metric("EV", f"{best.ev / big_blind:+.3f} bb" if best else "-")
+    columns[1].metric(
+        "EV", f"{to_bb(best.ev, result.big_blind):+.3f} bb" if best else "-"
+    )
     columns[2].metric("Showdown equity", f"{best.equity:.2%}" if best else "-")
     columns[3].metric("Runtime", f"{result.execution_seconds:.2f}s")
 
@@ -232,40 +234,39 @@ def _render_result(result: SimulationResult) -> None:
             "The ranking is not yet statistically settled — run more iterations."
         )
 
-    rows = []
-    for action in result.ranked_actions():
-        interval = action.ev_interval()
-        rows.append(
+    # Every amount arrives already in big blinds; see app/application/reporting.py.
+    frame = pd.DataFrame(
+        [
             {
-                "Action": action.label,
-                "EV (bb)": action.ev / big_blind,
-                "CI low": interval.low / big_blind,
-                "CI high": interval.high / big_blind,
-                "Showdown equity": action.equity,
-                "Win rate": action.win_rate,
-                "Won by fold": action.fold_win_rate,
-                "Variance": action.variance / (big_blind**2),
-                "Std dev": action.std_dev / big_blind,
+                "Action": row["action"],
+                "EV": row["ev_bb"],
+                "CI low": row["ci_low_bb"],
+                "CI high": row["ci_high_bb"],
+                "Showdown equity": row["equity"],
+                "Win rate": row["win_rate"],
+                "Won by fold": row["fold_win_rate"],
+                "Std dev": row["std_dev_bb"],
             }
-        )
-    frame = pd.DataFrame(rows)
+            for row in action_rows(result)
+        ]
+    )
 
     st.dataframe(
         frame.style.format(
             {
-                "EV (bb)": "{:+.3f}",
+                "EV": "{:+.3f}",
                 "CI low": "{:+.3f}",
                 "CI high": "{:+.3f}",
                 "Showdown equity": "{:.2%}",
                 "Win rate": "{:.2%}",
                 "Won by fold": "{:.2%}",
-                "Variance": "{:.2f}",
                 "Std dev": "{:.2f}",
             }
-        ).highlight_max(subset=["EV (bb)"], color="#1b5e20"),
+        ).highlight_max(subset=["EV"], color="#1b5e20"),
         use_container_width=True,
         hide_index=True,
     )
+    st.caption("All amounts in big blinds.")
 
     st.caption(
         "**Equity is not EV.** Showdown equity is how much of the pot the hand wins "
@@ -274,11 +275,11 @@ def _render_result(result: SimulationResult) -> None:
         "is often not the most profitable one."
     )
 
-    _render_charts(result, frame, big_blind)
+    _render_charts(result, frame)
     _render_export(result)
 
 
-def _render_charts(result: SimulationResult, frame: pd.DataFrame, big_blind: int) -> None:
+def _render_charts(result: SimulationResult, frame: pd.DataFrame) -> None:
     try:
         import plotly.express as px
         import plotly.graph_objects as go
@@ -290,8 +291,8 @@ def _render_charts(result: SimulationResult, frame: pd.DataFrame, big_blind: int
     with left:
         st.markdown("**Expected value by action**")
         figure = px.bar(
-            frame, x="Action", y="EV (bb)", error_y=frame["CI high"] - frame["EV (bb)"],
-            color="EV (bb)", color_continuous_scale="RdYlGn",
+            frame, x="Action", y="EV", error_y=frame["CI high"] - frame["EV"],
+            color="EV", color_continuous_scale="RdYlGn",
         )
         figure.update_layout(showlegend=False, height=340, margin=dict(t=10, b=10))
         st.plotly_chart(figure, use_container_width=True)
@@ -305,7 +306,7 @@ def _render_charts(result: SimulationResult, frame: pd.DataFrame, big_blind: int
             figure.add_trace(
                 go.Scatter(
                     x=[p["iterations"] for p in action.convergence],
-                    y=[p["estimate"] / big_blind for p in action.convergence],
+                    y=[to_bb(p["estimate"], result.big_blind) for p in action.convergence],
                     mode="lines+markers",
                     name=action.label,
                 )
@@ -318,17 +319,39 @@ def _render_charts(result: SimulationResult, frame: pd.DataFrame, big_blind: int
 
 
 def _render_full_hand_result(result: SimulationResult) -> None:
-    rows = [
-        {"Player": name, **{k: v for k, v in stats.items() if isinstance(v, (int, float))}}
-        for name, stats in result.seat_statistics.items()
-        if not name.startswith("_")
-    ]
+    rows = seat_rows(result)
     if not rows:
         st.info("No per-player statistics were produced.")
         return
-    frame = pd.DataFrame(rows)
-    keep = [c for c in ("Player", "position", "bb_per_hand", "bb_per_100", "std_dev") if c in frame]
-    st.dataframe(frame[keep], use_container_width=True, hide_index=True)
+
+    frame = pd.DataFrame(
+        [
+            {
+                "Player": row["player"],
+                "Position": row["position"],
+                "bb/hand": row["bb_per_hand"],
+                "bb/100": row["bb_per_100"],
+                "Std dev": row["std_dev_bb"],
+                "Best hand": row["best_bb"],
+                "Worst hand": row["worst_bb"],
+            }
+            for row in rows
+        ]
+    )
+    st.dataframe(
+        frame.style.format(
+            {
+                "bb/hand": "{:+.4f}",
+                "bb/100": "{:+.2f}",
+                "Std dev": "{:.2f}",
+                "Best hand": "{:+.1f}",
+                "Worst hand": "{:+.1f}",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.caption("All amounts in big blinds.")
     _render_export(result)
 
 
