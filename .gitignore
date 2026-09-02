@@ -37,3 +37,6 @@ Thumbs.db
 # Keep the directories, not their contents
 !data/.gitkeep
 !exports/.gitkeep
+
+# Personal tutorial, deliberately not versioned
+TUTORIAL.md

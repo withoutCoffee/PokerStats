@@ -52,6 +52,31 @@ st.set_page_config(
 )
 
 SETTINGS = get_settings()
+
+#: Match formats accepted by the scenario schema, with readable labels.
+FORMAT_LABELS = {
+    "cash": "Cash game",
+    "tournament": "Tournament",
+    "sit_and_go": "Sit & Go",
+    "spin_and_go": "Spin & Go",
+}
+
+#: Shown whenever a non-cash format is selected. The format is stored with the
+#: experiment but changes no rule, so saying so plainly is the honest thing to
+#: do -- otherwise the control reads as if it reconfigured the engine.
+FORMAT_CAVEAT = """**The format is a label.** It is stored with the scenario and the experiment
+history, but it does not change any rule of the simulation. What actually makes
+a tournament spot different is the **ante** (field below) and short stacks.
+
+Worth knowing before reading the result:
+
+- EV is measured **in chips, not in prize equity** — there is no ICM, so bubble
+  and final-table decisions can come out backwards.
+- Blinds do not increase; there are no levels.
+- Villains' **pre-flop calling ranges ignore the price**, which weakens exactly
+  the shove/fold spots tournaments are made of.
+"""
+
 PAGES = (
     "Dashboard",
     "Decision Analysis",
@@ -327,13 +352,32 @@ def render_scenario_builder() -> None:
     st.title("Scenario Builder")
     st.caption("Compose a scenario visually, then save it as JSON and run it.")
 
+    # The format selector sits *outside* the form on purpose. Streamlit forms do
+    # not rerun the script when a widget changes -- only on submit -- so a
+    # warning that reacts to this choice would appear only after submitting,
+    # which is too late to be a warning.
+    game_format = st.selectbox(
+        "Format",
+        list(FORMAT_LABELS),
+        format_func=FORMAT_LABELS.get,
+        help="Recorded with the experiment. See the note below for what it does "
+        "and does not change.",
+    )
+    if game_format != "cash":
+        st.info(FORMAT_CAVEAT)
+
     with st.form("scenario"):
         st.subheader("Game")
-        columns = st.columns(4)
+        columns = st.columns(5)
         name = columns[0].text_input("Name", "My experiment")
         num_players = columns[1].number_input("Players", 2, 10, 6)
         small_blind = columns[2].number_input("Small blind (bb)", 0.0, 10.0, 0.5, 0.1)
         big_blind = columns[3].number_input("Big blind (bb)", 0.1, 10.0, 1.0, 0.1)
+        ante = columns[4].number_input(
+            "Ante (bb)", 0.0, 5.0, 0.0, 0.05,
+            help="Posted by every player before the deal. Unlike the format, this "
+            "does change the simulation.",
+        )
 
         st.subheader("Hero")
         columns = st.columns(4)
@@ -374,9 +418,12 @@ def render_scenario_builder() -> None:
     document = {
         "name": name,
         "game": {
+            "variant": "NLHE",
+            "format": game_format,
             "players": int(num_players),
             "small_blind": float(small_blind),
             "big_blind": float(big_blind),
+            "ante": float(ante),
         },
         "players": [
             {

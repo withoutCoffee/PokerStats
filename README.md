@@ -216,6 +216,18 @@ big blinds** — a engine converte internamente para fichas inteiras (100 fichas
 **`game`** — `variant`, `format`, `players` (2–10), `small_blind`, `big_blind`,
 `ante`, `chips_per_big_blind`.
 
+| Campo | Efeito |
+| ----- | ------ |
+| `format` | `cash`, `tournament`, `sit_and_go` ou `spin_and_go`. **É um rótulo:** fica gravado no cenário, no relatório e no histórico, mas não altera nenhuma regra do motor. |
+| `ante` | Em big blinds, postado por todos antes da distribuição. **Altera a simulação** — é o que de fato diferencia um spot de torneio. |
+
+Ambos podem ser definidos pelo **Scenario Builder** na interface.
+
+> **Torneio:** spots de stack curto com ante funcionam, mas o EV é medido em
+> **fichas, não em equity de premiação** (não há ICM), os blinds não sobem, e o
+> range de call pré-flop dos vilões ignora o preço — o que enfraquece justamente
+> os spots de shove/fold. Veja [Limitações conhecidas](#limitações-conhecidas).
+
 **`players[]`** — um por assento:
 
 | Campo      | Significado                                                 |
@@ -598,8 +610,19 @@ Vale saber o que o sistema **não** faz, para não superinterpretar os números:
    1 milhão de iterações × 4 ações leva aproximadamente 10 minutos. Paralelização
    por `multiprocessing` está prevista (as estatísticas já suportam merge exato
    entre workers via fórmula de Chan), mas ainda não implementada.
-5. **Antes/big-blind ante** existem na configuração mas têm cobertura de teste
-   menor que o resto das regras.
+5. **Torneio é parcial.** Stacks curtos, stacks desiguais, side pots e **ante**
+   funcionam e são testados, então spots isolados de torneio são confiáveis. O
+   que falta:
+   - **Sem ICM.** O EV sai em fichas, não em equity de premiação. Numa bolha ou
+     mesa final isso pode inverter a resposta correta.
+   - **Sem estrutura de blinds.** Não há níveis, aumento de blinds nem premiação.
+   - **O call pré-flop dos vilões ignora o preço.** O `call_range` é aplicado
+     igual contra um raise de 3bb e contra um shove de 200bb; só o pós-flop
+     consulta pot odds. Como torneio *é* decisão de shove/call, o modelo é fraco
+     exatamente onde mais importa. Contorno: escreva o `call_range` já pensando
+     no tamanho que você está testando.
+   - `format` (`tournament`, `sit_and_go`, `spin_and_go`) é aceito e registrado,
+     mas não muda regra nenhuma.
 
 ---
 
